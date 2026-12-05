@@ -1,0 +1,65 @@
+name: Test and deploy site
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check required files
+        run: |
+          test -f index.html || { echo "index.html is missing"; exit 1; }
+          test -f CNAME || { echo "CNAME is missing"; exit 1; }
+          grep -qx "athulvj.space" CNAME || { echo "CNAME must contain athulvj.space"; exit 1; }
+
+      - name: Check page basics
+        run: |
+          grep -q "<title>" index.html || { echo "Missing <title>"; exit 1; }
+          grep -q 'name="viewport"' index.html || { echo "Missing viewport tag"; exit 1; }
+          grep -q 'rel="canonical"' index.html || { echo "Missing canonical link"; exit 1; }
+          size=$(wc -c < index.html)
+          echo "index.html is $size bytes"
+          [ "$size" -lt 5000000 ] || { echo "index.html is over 5 MB"; exit 1; }
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build site folder
+        run: |
+          mkdir _site
+          cp index.html CNAME _site/
+          [ -f 404.html ] && cp 404.html _site/ || true
+          [ -d assets ] && cp -r assets _site/ || true
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
